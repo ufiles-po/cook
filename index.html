@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AOL Cookie Export — Live</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem; }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { margin: 0 0 0.25rem; }
+    .sub { color: #888; margin-bottom: 1rem; }
+    button {
+      padding: 0.75rem 1rem; border: 0; border-radius: 12px; font-weight: 600;
+      background: #4f46e5; color: white; cursor: pointer; box-shadow: 0 6px 20px rgba(79,70,229,.25);
+    }
+    button[disabled] { background: #9aa0ff; cursor: not-allowed; }
+    .log { margin-top: 1rem; padding: 1rem; border-radius: 12px; background: rgba(0,0,0,.05); }
+    .log ul { list-style: none; padding: 0; margin: 0; }
+    .log li { padding: 0.35rem 0; border-bottom: 1px dashed rgba(0,0,0,.08); }
+    .ok { color: #16a34a; }
+    .err { color: #dc2626; }
+    .pill { display: inline-block; padding: .15rem .5rem; border-radius: 999px; font-size: .8rem; background: rgba(0,0,0,.08); margin-left: .5rem; }
+    .hint { font-size: .9rem; color: #666; margin-top: .5rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>AOL Cookie Export</h1>
+    <div class="sub">Login → Export cookies → Send to Telegram, with live status.</div>
+
+    <button id="runBtn">Run Export</button>
+    <span id="state" class="pill">idle</span>
+    <div class="hint">A Chrome window will open. Sign in to AOL yourself; the app never sees your password.</div>
+
+    <div class="log">
+      <strong>Live log</strong>
+      <ul id="log"></ul>
+    </div>
+  </div>
+
+  <script>
+    const logEl = document.getElementById('log');
+    const runBtn = document.getElementById('runBtn');
+    const stateEl = document.getElementById('state');
+
+    function addLine(text) {
+      const li = document.createElement('li');
+      li.textContent = text;
+      if (text.includes("✅")) li.classList.add('ok');
+      if (text.includes("❌")) li.classList.add('err');
+      logEl.prepend(li);
+    }
+
+    function setState(s) { stateEl.textContent = s; }
+
+    function startEvents() {
+      const es = new EventSource('/events');
+      es.onmessage = (e) => {
+        if (!e.data) return;
+        if (e.data === "__DONE__" || e.data.includes("Run complete")) {
+          setState('done');
+          runBtn.disabled = false;
+          addLine('Run complete.');
+          es.close();
+          return;
+        }
+        addLine(e.data);
+      };
+      es.onerror = () => {
+        addLine("SSE connection error — retry by clicking Run again if needed.");
+        setState('error');
+        runBtn.disabled = false;
+        es.close();
+      };
+    }
+
+    runBtn.addEventListener('click', async () => {
+      runBtn.disabled = true;
+      logEl.innerHTML = '';
+      setState('running…');
+      addLine('Starting…');
+
+      try {
+        const r = await fetch('/run', { method: 'POST' });
+        const data = await r.json();
+        if (!data.ok) {
+          addLine('❌ ' + (data.error || 'Failed to start run.'));
+          setState('error');
+          runBtn.disabled = false;
+          return;
+        }
+        startEvents();
+      } catch (err) {
+        addLine('❌ ' + err);
+        setState('error');
+        runBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
